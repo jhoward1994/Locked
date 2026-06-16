@@ -206,6 +206,11 @@ struct Profile: Identifiable, Codable {
         name == "Locked"
     }
 
+    func isMoreRestrictive(than other: Profile) -> Bool {
+        appTokens.isSuperset(of: other.appTokens) &&
+        categoryTokens.isSuperset(of: other.categoryTokens)
+    }
+
     // New initializer to support default icon
     init(name: String, appTokens: Set<ApplicationToken>, categoryTokens: Set<ActivityCategoryToken>, icon: String = "bell.slash") {
         self.id = UUID()

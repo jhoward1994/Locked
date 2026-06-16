@@ -8,10 +8,17 @@
 import SwiftUI
 import FamilyControls
 
+enum LockedAccessibility {
+    case canUpgrade
+    case requiresNFC
+}
+
 struct ProfilesPicker: View {
     @ObservedObject var profileManager: ProfileManager
     @State private var editingProfile: Profile?
-    
+    var isLocked: Bool = false
+    var onLockedProfileTap: ((Profile) -> Void)? = nil
+
     var body: some View {
         VStack {
             Text("Profiles")
@@ -19,24 +26,35 @@ struct ProfilesPicker: View {
                 .padding(.horizontal)
                 .padding(.top)
 
-            Text("Long Press A Profile To Edit")
+            Text(isLocked ? "Tap to increase restrictions" : "Long Press A Profile To Edit")
                 .font(.subheadline)
                 .foregroundColor(Color(.darkGray))
                 .padding(.horizontal)
                 .padding(.bottom, 8)
-            
+
             HStack(spacing: 30) {
                 ForEach(profileManager.profiles) { profile in
-                    ProfileCell(profile: profile, isSelected: profile.id == profileManager.currentProfileId)
-                        .onTapGesture {
+                    let accessibility = lockedAccessibility(for: profile)
+                    ProfileCell(
+                        profile: profile,
+                        isSelected: profile.id == profileManager.currentProfileId,
+                        lockedAccessibility: accessibility
+                    )
+                    .onTapGesture {
+                        if isLocked {
+                            onLockedProfileTap?(profile)
+                        } else {
                             profileManager.setCurrentProfile(id: profile.id)
                         }
-                        .onLongPressGesture {
+                    }
+                    .onLongPressGesture {
+                        if !isLocked {
                             editingProfile = profile
                         }
+                    }
                 }
             }
-            
+
             Spacer()
         }
         .frame(maxWidth: .infinity)
@@ -46,6 +64,13 @@ struct ProfilesPicker: View {
                 editingProfile = nil
             }
         }
+    }
+
+    private func lockedAccessibility(for profile: Profile) -> LockedAccessibility? {
+        guard isLocked, profile.id != profileManager.currentProfileId else { return nil }
+        return profile.isMoreRestrictive(than: profileManager.currentProfile)
+            ? .canUpgrade
+            : .requiresNFC
     }
 }
 
@@ -57,6 +82,7 @@ struct ProfileCellBase: View {
     let isSelected: Bool
     var isDashed: Bool = false
     var hasDivider: Bool = true
+    var lockedAccessibility: LockedAccessibility? = nil
 
     var body: some View {
         VStack(spacing: 4) {
@@ -71,7 +97,7 @@ struct ProfileCellBase: View {
                 .font(.caption)
                 .fontWeight(.medium)
                 .lineLimit(1)
-            
+
             if let apps = appsBlocked, let categories = categoriesBlocked {
                 Text("A: \(apps) | C: \(categories)")
                     .font(.system(size: 10))
@@ -88,12 +114,27 @@ struct ProfileCellBase: View {
                     style: StrokeStyle(lineWidth: 2, dash: isDashed ? [5] : [])
                 )
         )
+        .overlay(alignment: .topTrailing) {
+            if lockedAccessibility == .canUpgrade {
+                Image(systemName: "chevron.up.circle.fill")
+                    .foregroundColor(.green)
+                    .font(.caption)
+                    .offset(x: 4, y: -4)
+            } else if lockedAccessibility == .requiresNFC {
+                Image(systemName: "lock.fill")
+                    .foregroundColor(.secondary)
+                    .font(.caption)
+                    .offset(x: 4, y: -4)
+            }
+        }
+        .opacity(lockedAccessibility == .requiresNFC ? 0.5 : 1.0)
     }
 }
 
 struct ProfileCell: View {
     let profile: Profile
     let isSelected: Bool
+    var lockedAccessibility: LockedAccessibility? = nil
 
     var body: some View {
         ProfileCellBase(
@@ -101,7 +142,8 @@ struct ProfileCell: View {
             icon: profile.icon,
             appsBlocked: profile.appTokens.count,
             categoriesBlocked: profile.categoryTokens.count,
-            isSelected: isSelected
+            isSelected: isSelected,
+            lockedAccessibility: lockedAccessibility
         )
     }
 }

@@ -15,12 +15,14 @@ struct LockedView: View {
     @EnvironmentObject private var profileManager: ProfileManager
     @StateObject private var nfcReader = NFCReader()
     private let tagPhrase = "LOCKED-IS-GREAT"
-    
+
     @State private var showWrongTagAlert = false
     @State private var showCreateTagAlert = false
     @State private var nfcWriteSuccess = false
-    
-    private var isLocking : Bool {
+    @State private var profileToUpgradeTo: Profile? = nil
+    @State private var showUpgradeConfirmation = false
+
+    private var isLocking: Bool {
         return appLocker.isLocking
     }
 
@@ -50,13 +52,15 @@ struct LockedView: View {
                     .transition(.opacity)
                     .animation(.spring(), value: isLocking)
 
-                    // Profiles strip layer at bottom when unlocked
-                    if !isLocking {
-                        ProfilesPicker(profileManager: profileManager)
-                            .frame(height: geometry.size.height / 2)
-                            .position(x: geometry.size.width / 2,
-                                      y: geometry.size.height * 1)
-                    }
+                    // Profiles strip at bottom (always visible)
+                    ProfilesPicker(
+                        profileManager: profileManager,
+                        isLocked: isLocking,
+                        onLockedProfileTap: { profile in handleLockedProfileTap(profile) }
+                    )
+                    .frame(height: geometry.size.height / 2)
+                    .position(x: geometry.size.width / 2,
+                              y: geometry.size.height * 1)
                 }
             }
             .toolbar {
@@ -84,9 +88,15 @@ struct LockedView: View {
             } message: {
                 Text(nfcWriteSuccess ? "Locked tag created successfully!" : "Failed to create Locked tag. Please try again.")
             }
+            .alert("Increase Restrictions?", isPresented: $showUpgradeConfirmation) {
+                Button("Switch", role: .destructive) { applyProfileUpgrade() }
+                Button("Cancel", role: .cancel) { profileToUpgradeTo = nil }
+            } message: {
+                Text("Switching to \"\(profileToUpgradeTo?.name ?? "")\" will restrict more apps. You'll need an NFC tag to reduce restrictions or unlock.")
+            }
         }
     }
-    
+
     @ViewBuilder
     private func lockOrUnlockButton(geometry: GeometryProxy) -> some View {
         VStack(spacing: 8) {
@@ -108,7 +118,7 @@ struct LockedView: View {
         }
         .id(isLocking)
     }
-    
+
     private func scanTag() {
         nfcReader.scan { payload in
             if payload == tagPhrase {
@@ -120,7 +130,22 @@ struct LockedView: View {
             }
         }
     }
-    
+
+    private func handleLockedProfileTap(_ profile: Profile) {
+        guard profile.id != profileManager.currentProfileId else { return }
+        if profile.isMoreRestrictive(than: profileManager.currentProfile) {
+            profileToUpgradeTo = profile
+            showUpgradeConfirmation = true
+        }
+    }
+
+    private func applyProfileUpgrade() {
+        guard let profile = profileToUpgradeTo else { return }
+        profileManager.setCurrentProfile(id: profile.id)
+        appLocker.applyLockingSettings(for: profile)
+        profileToUpgradeTo = nil
+    }
+
     private var createTagButton: some View {
         Button(action: {
             showCreateTagAlert = true
@@ -131,7 +156,7 @@ struct LockedView: View {
         }
         .disabled(!NFCNDEFReaderSession.readingAvailable)
     }
-    
+
     private func createLockedTag() {
         nfcReader.write(tagPhrase) { success in
             nfcWriteSuccess = success
