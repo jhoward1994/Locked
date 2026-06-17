@@ -8,11 +8,6 @@
 import SwiftUI
 import FamilyControls
 
-enum LockedAccessibility {
-    case canUpgrade
-    case requiresNFC
-}
-
 struct ProfilesPicker: View {
     @ObservedObject var profileManager: ProfileManager
     @State private var editingProfile: Profile?
@@ -33,12 +28,11 @@ struct ProfilesPicker: View {
                 .padding(.bottom, 8)
 
             HStack(spacing: 30) {
-                ForEach(profileManager.profiles) { profile in
-                    let accessibility = lockedAccessibility(for: profile)
+                ForEach(visibleProfiles) { profile in
                     ProfileCell(
                         profile: profile,
                         isSelected: profile.id == profileManager.currentProfileId,
-                        lockedAccessibility: accessibility
+                        canUpgrade: isLocked && profile.id != profileManager.currentProfileId
                     )
                     .onTapGesture {
                         if isLocked {
@@ -66,11 +60,12 @@ struct ProfilesPicker: View {
         }
     }
 
-    private func lockedAccessibility(for profile: Profile) -> LockedAccessibility? {
-        guard isLocked, profile.id != profileManager.currentProfileId else { return nil }
-        return profile.isMoreRestrictive(than: profileManager.currentProfile)
-            ? .canUpgrade
-            : .requiresNFC
+    private var visibleProfiles: [Profile] {
+        guard isLocked else { return profileManager.profiles }
+        let current = profileManager.currentProfile
+        return profileManager.profiles.filter {
+            $0.id == current.id || $0.isMoreRestrictive(than: current)
+        }
     }
 }
 
@@ -82,7 +77,7 @@ struct ProfileCellBase: View {
     let isSelected: Bool
     var isDashed: Bool = false
     var hasDivider: Bool = true
-    var lockedAccessibility: LockedAccessibility? = nil
+    var canUpgrade: Bool = false
 
     var body: some View {
         VStack(spacing: 4) {
@@ -115,26 +110,20 @@ struct ProfileCellBase: View {
                 )
         )
         .overlay(alignment: .topTrailing) {
-            if lockedAccessibility == .canUpgrade {
+            if canUpgrade {
                 Image(systemName: "chevron.up.circle.fill")
                     .foregroundColor(.green)
                     .font(.caption)
                     .offset(x: 4, y: -4)
-            } else if lockedAccessibility == .requiresNFC {
-                Image(systemName: "lock.fill")
-                    .foregroundColor(.secondary)
-                    .font(.caption)
-                    .offset(x: 4, y: -4)
             }
         }
-        .opacity(lockedAccessibility == .requiresNFC ? 0.5 : 1.0)
     }
 }
 
 struct ProfileCell: View {
     let profile: Profile
     let isSelected: Bool
-    var lockedAccessibility: LockedAccessibility? = nil
+    var canUpgrade: Bool = false
 
     var body: some View {
         ProfileCellBase(
@@ -143,7 +132,7 @@ struct ProfileCell: View {
             appsBlocked: profile.appTokens.count,
             categoriesBlocked: profile.categoryTokens.count,
             isSelected: isSelected,
-            lockedAccessibility: lockedAccessibility
+            canUpgrade: canUpgrade
         )
     }
 }
